@@ -55,5 +55,4 @@ it("checks the helper before reserving an upload and opens the correct connected
  expect(calls[0]).toEqual("/api/courses/media");
  expect(helper.location.href).toContain("http://127.0.0.1:4318/?connected=");
  expect(JSON.parse(decodeURIComponent(helper.location.href.split("#academy=")[1])).lesson).toBe("lesson");
- expect(helper.opener).toBeNull();
 });

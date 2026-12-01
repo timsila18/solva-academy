@@ -145,7 +145,6 @@ export function VideoUpload({
         MAX_CLASS_VIDEO_BYTES,
         "compressed-class.mp4",
       );
-      helper.opener = null;
       const helperUrl =
         "http://127.0.0.1:4318/?connected=" +
         session +

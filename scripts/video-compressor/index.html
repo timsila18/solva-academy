@@ -25,6 +25,7 @@ const key="__TOKEN__";
   const academyOrigin = connection.get("academyOrigin");
   if (window.opener && ["https://academy.solvaone.co.ke", "http://127.0.0.1:3002", "http://localhost:3002"].includes(academyOrigin) && connection.get("academySession")) {
     window.opener.postMessage({ type: "solva-compressor-ready", session: connection.get("academySession") }, academyOrigin);
+    window.opener = null;
   }
 const el=id=>document.getElementById(id);
 const size=bytes=>bytes>=1024**3?(bytes/1024**3).toFixed(2)+" GB":(bytes/1024**2).toFixed(1)+" MB";
