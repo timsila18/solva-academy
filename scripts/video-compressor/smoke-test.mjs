@@ -24,6 +24,10 @@ try{
   let html;
   for(let i=0;i<50;i++){try{const r=await fetch(base);html=await r.text();break;}catch{await new Promise(r=>setTimeout(r,200));}}
   assert.ok(html,output);
+  const health=await fetch(base+"/health",{headers:{Origin:"https://academy.solvaone.co.ke"}});
+  assert.equal(health.status,200);assert.equal(health.headers.get("access-control-allow-origin"),"https://academy.solvaone.co.ke");
+  assert.deepEqual(await health.json(),{application:"solva-video-compressor",version:1,ready:true});
+  assert.equal((await fetch(base+"/health",{headers:{Origin:"https://attacker.example"}})).status,403);
   const key=/const key="([a-f0-9]{64})"/.exec(html)?.[1];assert.ok(key);
   const headers={"x-compressor-key":key,origin:base};
   assert.equal((await fetch(base+"/api/jobs")).status,403);

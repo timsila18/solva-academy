@@ -248,6 +248,16 @@ const server = createServer(async (req, res) => {
     return json(res, 403, { error: "Local access only." });
   const url = new URL(req.url, origin);
   try {
+    if (req.method === "GET" && url.pathname === "/health") {
+      const caller = req.headers.origin;
+      if (caller && !["https://academy.solvaone.co.ke", "http://127.0.0.1:3002", "http://localhost:3002", origin].includes(caller))
+        return json(res, 403, { error: "Request origin rejected." });
+      if (caller) {
+        res.setHeader("Access-Control-Allow-Origin", caller);
+        res.setHeader("Vary", "Origin");
+      }
+      return json(res, 200, { application: "solva-video-compressor", version: 1, ready: true });
+    }
     if (req.method === "GET" && url.pathname === "/") {
       const page = (
         await readFile(new URL("./index.html", import.meta.url), "utf8")

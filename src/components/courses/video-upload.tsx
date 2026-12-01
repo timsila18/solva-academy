@@ -118,16 +118,31 @@ export function VideoUpload({
     setBusy(true);
     setMessage("Connecting to the compressor on this computer...");
     try {
+      const health = await fetch("http://127.0.0.1:4318/health", {
+        signal: AbortSignal.timeout(5000),
+        credentials: "omit",
+      });
+      const service = await health.json();
+      if (!health.ok || service.application !== "solva-video-compressor" || !service.ready)
+        throw new Error("Compressor unavailable.");
+    } catch {
+      helper.close();
+      setBusy(false);
+      setMessage("The compressor is not connected. On this Windows computer, open Start Video Compressor in the Solva Academy folder, then try again. Allow local network access if your browser asks.");
+      return;
+    }
+    try {
       const target = await authorization(
         MAX_CLASS_VIDEO_BYTES,
         "compressed-class.mp4",
       );
       helper.opener = null;
-      helper.location.href =
+      const helperUrl =
         "http://127.0.0.1:4318/?academySession=" +
         crypto.randomUUID() +
         "#academy=" +
         encodeURIComponent(JSON.stringify(target));
+      helper.location.href = helperUrl;
       setPendingPath(target.path);
       setMessage(
         "Choose the original in the compressor window. Keep this class page open until the video is saved.",
