@@ -71,3 +71,16 @@ and encoding time remain unverified. No browser screenshot QA was performed.
 Dependency installation also reported existing Next.js/runtime security advisories.
 Those are outside this local-compressor change; no forced framework upgrade or
 production deployment was performed here. Review them before a public launch.
+# Connection recovery
+
+The local helper checks the private host before encoding. Temporary failures retry
+up to three times with a 45-second deadline per check. Chunk transfers retry up
+to four times with 90-second deadlines; final assembly has a 180-second deadline.
+Retries resend the same digest-checked chunk and preserve the compressed file.
+Expired or rejected authorizations fail immediately instead of retrying forever.
+
+The class page keeps watching through temporary storage/network failures. It stops
+on terminal authorization or expiry errors. The Reconnect compressor button reuses
+the explicitly selected pending ticket for the same actor, course and class when
+at least 30 minutes remain. Starting a different upload never silently reuses it.
+

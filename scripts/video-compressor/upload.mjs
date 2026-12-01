@@ -2,6 +2,41 @@ import { createReadStream } from "node:fs";
 import { Upload } from "tus-js-client";
 import { open } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+class HostResponseError extends Error {
+  constructor(status) {
+    super(`Video host returned HTTP ${status}.`);
+    this.status = status;
+  }
+}
+
+async function requestHost(url, options, timeoutMs, attempts = 4) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    options.signal?.throwIfAborted();
+    try {
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const response = await fetch(url, {
+        ...options,
+        redirect: "error",
+        signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new HostResponseError(response.status);
+      }
+      return await response.json();
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      if (error instanceof HostResponseError && error.status < 500 && error.status !== 429) throw error;
+      if (attempt === attempts - 1) {
+        if (error instanceof HostResponseError) throw error;
+        throw new Error("The video host took too long to respond. Your video is unchanged. Check your connection and retry; saved compressed videos do not need compressing again.");
+      }
+      await delay(1000 * (attempt + 1), undefined, { signal: options.signal });
+    }
+  }
+}
 export function validateDestination(
   value,
   expectedOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -113,7 +148,7 @@ export function uploadCompressed(job, destination) {
     else upload.start();
   });
 }
-export async function preflightUpload(destination) {
+export async function preflightUpload(destination, signal) {
   const ticket = validateDestination(destination);
   if (ticket.provider !== "hostafrica") return;
   const { id, course, lesson, actor, expires, signature } = ticket;
@@ -126,15 +161,14 @@ export async function preflightUpload(destination) {
     expires: String(expires),
     signature,
   });
-  const response = await fetch(ticket.endpoint + "?" + query, {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok)
-    throw new Error(
-      `Video host is not ready (HTTP ${response.status}). Compression has not started; reconnect from your Academy class.`,
-    );
+  try {
+    await requestHost(ticket.endpoint + "?" + query, { method: "POST", signal }, 45000, 3);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(error instanceof HostResponseError
+      ? `Video host is not ready (HTTP ${error.status}). Compression has not started; reconnect from your Academy class.`
+      : "The video host did not respond after three checks. Compression has not started. Your original and any saved compressed video are unchanged; retry when the connection is stable.");
+  }
 }
 async function uploadHosted(job, ticket) {
   if (job.outputBytes > 350000000)
@@ -157,10 +191,8 @@ async function uploadHosted(job, ticket) {
       query.set("size", String(job.outputBytes));
       query.set("total", String(Math.ceil(job.outputBytes / chunkSize)));
     }
-    for (let attempt = 0; attempt < 4; attempt++) {
-      job.controller.signal.throwIfAborted();
-      try {
-        const response = await fetch(ticket.endpoint + "?" + query, {
+    try {
+        const data = await requestHost(ticket.endpoint + "?" + query, {
           method: "POST",
           redirect: "error",
           signal: job.controller.signal,
@@ -170,29 +202,23 @@ async function uploadHosted(job, ticket) {
             ...(digest ? { "X-Chunk-Digest": digest } : {}),
           },
           body: body ? body.toString("base64") : undefined,
-        });
-        if (response.ok) {
-          const data = await response.json();
+        }, action === "complete" ? 180000 : 90000);
           if (
             action === "complete" &&
             (data.id !== ticket.id || data.bytes !== job.outputBytes)
           )
             throw new Error("Upload verification failed.");
           return data;
-        }
-        if (response.status < 500) {
+    } catch (error) {
+        if (error instanceof HostResponseError) {
           const message =
-            response.status === 401
+            error.status === 401
               ? "Upload authorization expired. Reconnect from your Academy class; the compressed video is saved."
-              : `Video host rejected ${index === undefined ? action : `chunk ${index + 1}`} (HTTP ${response.status}). Compressed video is saved; retry upload only.`;
+              : `Video host rejected ${index === undefined ? action : `chunk ${index + 1}`} (HTTP ${error.status}). Compressed video is saved; retry upload only.`;
           throw new Error(message);
         }
-      } catch (error) {
-        if (job.controller.signal.aborted || attempt === 3) throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+        throw error;
     }
-    throw new Error("Video hosting is unavailable. Compressed copy retained.");
   }
   try {
     const checkpoint = await request("offset");

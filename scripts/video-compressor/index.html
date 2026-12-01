@@ -37,7 +37,11 @@ if (academyWindow && ["https://academy.solvaone.co.ke", "http://127.0.0.1:3002",
     el("sample").checked=false;el("destination").hidden=false;
     el("destination").textContent="Connected to your Academy class. Only the compressed video will be uploaded.";
     el("start").textContent="Compress & upload";busy(false);status("Choose your class video.");
-    fetch("/api/jobs",{headers:{"x-compressor-key":key}}).then(r=>r.json()).then(savedVideos).catch(()=>{});
+    fetch("/api/jobs",{headers:{"x-compressor-key":key}}).then(r=>r.json()).then(jobs=>{
+      savedVideos(jobs);
+      const job=jobs.findLast(j=>j.targetPath===destination.path&&["inspecting","compressing","uploading","done"].includes(j.state));
+      if(job){activeJob=job.id;busy(job.state!=="done");el("progress").hidden=false;poller=setInterval(refresh,1000);void refresh();}
+    }).catch(()=>{});
     academyWindow.postMessage({type:"solva-compressor-connected",session:connection.get("academySession")},academyOrigin);
     window.removeEventListener("message",connectClass);window.opener=null;
   };
@@ -95,10 +99,10 @@ el("form").onsubmit=async event=>{
  event.preventDefault();
  el("error").hidden=true;
  if(!source){fail("Choose a video first.");return;}
- el("preview").removeAttribute("src");el("preview").load();el("result").hidden=true;busy(true);el("progress").hidden=false;el("progress").value=0;status("Starting compression directly from the selected file...");
+ el("preview").removeAttribute("src");el("preview").load();el("result").hidden=true;busy(true);el("progress").hidden=false;el("progress").value=0;status(destination?"Checking the video host. Temporary connection failures will retry automatically...":"Starting compression directly from the selected file...");
  try{const response=await fetch("/api/jobs",{method:"POST",headers:{"x-compressor-key":key,"Content-Type":"application/json"},body:JSON.stringify({sourceId:source.id,profile:el("profile").value,sample:el("sample").checked,destination})});
  const data=await response.json();if(response.status!==202)throw new Error(data.error||"Could not start compression.");activeJob=data.id;busy(true);poller=setInterval(refresh,1000);void refresh();
- }catch(error){busy(false);fail(error.message);}
+ }catch(error){busy(false);status("Ready to retry. Selected video unchanged.");fail(error.message);}
 };
 el("cancel").onclick=async()=>{if(!activeJob)return;el("cancel").disabled=true;status("Cancelling...");try{const response=await fetch("/api/jobs/"+activeJob,{method:"DELETE",headers:{"x-compressor-key":key}});if(!response.ok)throw new Error("Cancellation failed.");}catch(error){fail(error.message);el("cancel").disabled=false;}};
 fetch("/api/jobs",{headers:{"x-compressor-key":key}}).then(r=>r.json()).then(jobs=>{savedVideos(jobs);const job=jobs.findLast(j=>(!destination||j.targetPath===destination.path)&&["reading","inspecting","compressing","uploading","done"].includes(j.state));if(job){activeJob=job.id;busy(job.state!=="done");el("progress").hidden=false;poller=setInterval(refresh,1000);void refresh();}}).catch(()=>fail("The local compressor is unavailable."));

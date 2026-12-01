@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from "vitest";
 import {cleanup,render,screen,waitFor,fireEvent,act} from "@testing-library/react";
-const mocks=vi.hoisted(()=>({refresh:vi.fn()}));
-vi.mock("next/navigation",()=>({useRouter:()=>({refresh:mocks.refresh})}));
+const mocks=vi.hoisted(()=>{const refresh=vi.fn();return {refresh,router:{refresh}};});
+vi.mock("next/navigation",()=>({useRouter:()=>mocks.router}));
 vi.mock("tus-js-client",()=>({Upload:vi.fn()}));
 import {VideoUpload} from "@/components/courses/video-upload";
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();vi.clearAllMocks();vi.useRealTimers();});
@@ -19,6 +19,21 @@ it("stops checking and shows a useful error when account access expires",async()
  await screen.findByText("Sign in again to attach the video.");
  await waitFor(()=>expect(screen.getByRole("button",{name:"Compress original"})).toBeEnabled());
  expect(mocks.refresh).not.toHaveBeenCalled();
+});
+it("keeps watching after a temporary host outage and attaches once storage recovers",async()=>{
+ vi.useFakeTimers();let checks=0;
+ vi.stubGlobal("fetch",vi.fn(async(_url:string,options?:RequestInit)=>{
+  if(options?.method==="PUT")return Response.json({ok:true});
+  if(++checks===1)return Response.json({error:"Private video storage is unavailable."},{status:503});
+  return Response.json({ready:true});
+ }));
+ render(<VideoUpload courseId="course" lessonId="lesson" pendingUploadId="upload"/>);
+ await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+ expect(screen.getByText(/Retrying automatically/)).toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"Compress original"})).toBeDisabled();
+ await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
+ expect(screen.getByText("Video saved to this class.")).toBeInTheDocument();
+ expect(mocks.refresh).toHaveBeenCalledTimes(1);
 });
 it("does not reserve an upload or leave the form locked when the compressor is stopped",async()=>{
  vi.useFakeTimers();

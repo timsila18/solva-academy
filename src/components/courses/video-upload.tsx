@@ -35,9 +35,9 @@ export function VideoUpload({
       body: JSON.stringify({ courseId, lessonId, path }),
     });
     if (!response.ok)
-      throw new Error(
+      throw Object.assign(new Error(
         (await response.json()).error ?? "Could not attach the video.",
-      );
+      ), {status: response.status});
   };
   useEffect(() => {
     if (!pendingPath) return;
@@ -53,7 +53,7 @@ export function VideoUpload({
           { cache: "no-store" },
         );
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error);
+        if (!response.ok) throw Object.assign(new Error(result.error), {status: response.status});
         if (result.ready) {
           await attach(pendingPath);
           if (!stopped) {
@@ -65,6 +65,11 @@ export function VideoUpload({
         }
       } catch (error) {
         if (!stopped) {
+          const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
+          if (!status || status === 429 || status >= 500) {
+            setMessage("Connection to video storage interrupted. Retrying automatically; keep the compressor running.");
+            return;
+          }
           setMessage(
             error instanceof Error
               ? error.message
@@ -92,7 +97,7 @@ export function VideoUpload({
     },
     [],
   );
-  async function authorization(size: number, name: string) {
+  async function authorization(size: number, name: string, resumeUploadId?: string) {
     const response = await fetch("/api/courses/media", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -102,6 +107,7 @@ export function VideoUpload({
         name,
         size,
         type: "video/mp4",
+        resumeUploadId,
       }),
     });
     const result = await response.json();
@@ -144,6 +150,7 @@ export function VideoUpload({
       const target = await authorization(
         MAX_CLASS_VIDEO_BYTES,
         "compressed-class.mp4",
+        pendingPath?.startsWith("hostafrica:") ? pendingPath.slice(11) : undefined,
       );
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => { clearTimeout(timer); window.removeEventListener("message", onConnected); };
@@ -370,13 +377,9 @@ export function VideoUpload({
         />
       )}
       {pendingPath && (
-        <a
-          href="http://127.0.0.1:4318/"
-          target="solva-video-compressor"
-          className="inline-block text-sm text-primary underline"
-        >
-          Open local compressor
-        </a>
+        <Button type="button" variant="outline" onClick={() => void compressOriginal()}>
+          <FileVideo size={16} />Reconnect compressor
+        </Button>
       )}
       <p role="status" className="text-sm text-muted-foreground">
         {message}

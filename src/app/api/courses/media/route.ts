@@ -17,6 +17,7 @@ const schema = z.object({
   name: z.string().min(1).max(200),
   size: z.number().positive().max(MAX_CLASS_VIDEO_BYTES),
   type: z.literal("video/mp4"),
+  resumeUploadId: z.uuid().optional(),
 });
 
 export async function POST(request: Request) {
@@ -51,6 +52,19 @@ export async function POST(request: Request) {
   if (!lesson)
     return NextResponse.json({ error: "Lesson not found." }, { status: 404 });
   if (process.env.ACADEMY_VIDEO_PROVIDER === "hostafrica") {
+    if (parsed.data.resumeUploadId) {
+    const {data: existing, error: existingError} = await db.from("course_video_uploads")
+      .select("*").eq("actor_id", user.id).eq("course_id", courseId).eq("lesson_id", lessonId)
+      .eq("id", parsed.data.resumeUploadId)
+      .eq("status", "pending").gt("expires_at", new Date(Date.now() + 30 * 60 * 1000).toISOString())
+      .order("created_at", {ascending: false}).limit(1).maybeSingle();
+    if (existingError) return NextResponse.json({error:"Could not check the earlier upload. Try again."},{status:503});
+    if (existing) {
+      try { return NextResponse.json(hostedUploadTicket(existing), {headers:{"Cache-Control":"no-store"}}); }
+      catch { return NextResponse.json({error:"Private video hosting is not configured."},{status:503}); }
+    }
+    return NextResponse.json({error:"The earlier upload expired. Cancel it and start a new upload."},{status:410});
+    }
     const { count } = await db
       .from("course_video_uploads")
       .select("id", { count: "exact", head: true })
