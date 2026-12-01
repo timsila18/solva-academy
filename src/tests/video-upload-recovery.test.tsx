@@ -32,7 +32,7 @@ it("does not reserve an upload or leave the form locked when the compressor is s
  expect(screen.getByRole("button",{name:"Compress original"})).toBeEnabled();
 });
 it("checks the helper before reserving an upload and opens the correct connected class",async()=>{
- const helper={close:vi.fn(),location:{href:""},opener:{}};vi.spyOn(window,"open").mockReturnValue(helper as unknown as Window);
+ const helper={close:vi.fn(),location:{href:""},postMessage:vi.fn()};vi.spyOn(window,"open").mockReturnValue(helper as unknown as Window);
  const calls:string[]=[];
  vi.stubGlobal("fetch",vi.fn(async(url:string,options?:RequestInit)=>{
   calls.push(url);
@@ -51,8 +51,13 @@ it("checks the helper before reserving an upload and opens the correct connected
  ready("http://127.0.0.1:4318",helper,"wrong-session");
  expect(calls).toEqual([]);
  ready("http://127.0.0.1:4318",helper,session);
+ await waitFor(()=>expect(helper.postMessage).toHaveBeenCalled());
+ const connected=new MessageEvent("message",{origin:"http://127.0.0.1:4318",data:{type:"solva-compressor-connected",session}});
+ Object.defineProperty(connected,"source",{value:helper});fireEvent(window,connected);
  await screen.findByText(/Choose the original in the compressor window/);
  expect(calls[0]).toEqual("/api/courses/media");
- expect(helper.location.href).toContain("http://127.0.0.1:4318/?connected=");
- expect(JSON.parse(decodeURIComponent(helper.location.href.split("#academy=")[1])).lesson).toBe("lesson");
+ expect(helper.location.href).toContain("http://127.0.0.1:4318/?academySession=");
+ expect(helper.postMessage.mock.calls[0][0].destination.lesson).toBe("lesson");
+ expect(helper.postMessage.mock.calls[0][1]).toBe("http://127.0.0.1:4318");
+ expect(helper.location.href).not.toContain("#academy=");
 });

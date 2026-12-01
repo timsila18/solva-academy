@@ -145,12 +145,17 @@ export function VideoUpload({
         MAX_CLASS_VIDEO_BYTES,
         "compressed-class.mp4",
       );
-      const helperUrl =
-        "http://127.0.0.1:4318/?connected=" +
-        session +
-        "#academy=" +
-        encodeURIComponent(JSON.stringify(target));
-      helper.location.href = helperUrl;
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => { clearTimeout(timer); window.removeEventListener("message", onConnected); };
+        const onConnected = (event: MessageEvent) => {
+          if(event.origin !== "http://127.0.0.1:4318" || event.source !== helper ||
+            event.data?.type !== "solva-compressor-connected" || event.data.session !== session) return;
+          cleanup(); resolve();
+        };
+        const timer = setTimeout(() => { cleanup(); reject(new Error("The compressor could not connect to this class. Please try again.")); }, 10000);
+        window.addEventListener("message", onConnected);
+        helper.postMessage({type:"solva-compressor-connect",session,destination:target},"http://127.0.0.1:4318");
+      });
       setPendingPath(target.path);
       setMessage(
         "Choose the original in the compressor window. Keep this class page open until the video is saved.",

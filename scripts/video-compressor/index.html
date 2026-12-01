@@ -23,14 +23,27 @@
 const key="__TOKEN__";
   const connection = new URLSearchParams(location.search);
   const academyOrigin = connection.get("academyOrigin");
-  if (window.opener && ["https://academy.solvaone.co.ke", "http://127.0.0.1:3002", "http://localhost:3002"].includes(academyOrigin) && connection.get("academySession")) {
-    window.opener.postMessage({ type: "solva-compressor-ready", session: connection.get("academySession") }, academyOrigin);
-    window.opener = null;
-  }
 const el=id=>document.getElementById(id);
 const size=bytes=>bytes>=1024**3?(bytes/1024**3).toFixed(2)+" GB":(bytes/1024**2).toFixed(1)+" MB";
 let source=null,activeJob=null,poller=null,selectionAbort=null;
 let destination=null;
+const academyWindow=window.opener;
+if (academyWindow && ["https://academy.solvaone.co.ke", "http://127.0.0.1:3002", "http://localhost:3002"].includes(academyOrigin) && connection.get("academySession")) {
+  const connectClass=event=>{
+    if(event.source!==academyWindow||event.origin!==academyOrigin||event.data?.type!=="solva-compressor-connect"||event.data.session!==connection.get("academySession"))return;
+    const target=event.data.destination;
+    if(!target||typeof target.path!=="string")return;
+    destination=target;clearInterval(poller);activeJob=null;el("result").hidden=true;el("progress").hidden=true;
+    el("sample").checked=false;el("destination").hidden=false;
+    el("destination").textContent="Connected to your Academy class. Only the compressed video will be uploaded.";
+    el("start").textContent="Compress & upload";busy(false);status("Choose your class video.");
+    fetch("/api/jobs",{headers:{"x-compressor-key":key}}).then(r=>r.json()).then(savedVideos).catch(()=>{});
+    academyWindow.postMessage({type:"solva-compressor-connected",session:connection.get("academySession")},academyOrigin);
+    window.removeEventListener("message",connectClass);window.opener=null;
+  };
+  window.addEventListener("message",connectClass);
+  academyWindow.postMessage({type:"solva-compressor-ready",session:connection.get("academySession")},academyOrigin);
+}
 try{if(location.hash.startsWith("#academy=")){destination=JSON.parse(decodeURIComponent(location.hash.slice(9)));history.replaceState(null,"",location.pathname);el("sample").checked=false;el("sample").disabled=true;el("destination").hidden=false;el("destination").textContent="Connected to your Academy class. Only the compressed video will be uploaded.";el("start").textContent="Compress & upload";}}catch{destination=null;}
 function status(message){el("status").textContent=message;}
 function fail(message){el("error").textContent=message;el("error").hidden=false;}
