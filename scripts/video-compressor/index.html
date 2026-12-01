@@ -21,6 +21,11 @@
 <footer>MP4 / H.264 / AAC · Direct local processing · Maximum output and Academy upload: 350 MB</footer></main>
 <script nonce="__NONCE__">
 const key="__TOKEN__";
+  const connection = new URLSearchParams(location.search);
+  const academyOrigin = connection.get("academyOrigin");
+  if (window.opener && ["https://academy.solvaone.co.ke", "http://127.0.0.1:3002", "http://localhost:3002"].includes(academyOrigin) && connection.get("academySession")) {
+    window.opener.postMessage({ type: "solva-compressor-ready", session: connection.get("academySession") }, academyOrigin);
+  }
 const el=id=>document.getElementById(id);
 const size=bytes=>bytes>=1024**3?(bytes/1024**3).toFixed(2)+" GB":(bytes/1024**2).toFixed(1)+" MB";
 let source=null,activeJob=null,poller=null,selectionAbort=null;

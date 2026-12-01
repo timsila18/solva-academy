@@ -117,18 +117,27 @@ export function VideoUpload({
     }
     setBusy(true);
     setMessage("Connecting to the compressor on this computer...");
+    const session = crypto.randomUUID();
     try {
-      const health = await fetch("http://127.0.0.1:4318/health", {
-        signal: AbortSignal.timeout(5000),
-        credentials: "omit",
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer);
+          window.removeEventListener("message", onReady);
+        };
+        const onReady = (event: MessageEvent) => {
+          if (event.origin !== "http://127.0.0.1:4318" || event.source !== helper ||
+              event.data?.type !== "solva-compressor-ready" || event.data.session !== session) return;
+          cleanup();
+          resolve();
+        };
+        const timer = setTimeout(() => { cleanup(); reject(new Error("Compressor unavailable.")); }, 10000);
+        window.addEventListener("message", onReady);
+        helper.location.href = "http://127.0.0.1:4318/?" + new URLSearchParams({ academySession: session, academyOrigin: window.location.origin });
       });
-      const service = await health.json();
-      if (!health.ok || service.application !== "solva-video-compressor" || !service.ready)
-        throw new Error("Compressor unavailable.");
     } catch {
       helper.close();
       setBusy(false);
-      setMessage("The compressor is not connected. On this Windows computer, open Start Video Compressor in the Solva Academy folder, then try again. Allow local network access if your browser asks.");
+      setMessage("The compressor is not connected. On this Windows computer, open the Solva Video Compressor desktop shortcut, then try again.");
       return;
     }
     try {
@@ -138,8 +147,8 @@ export function VideoUpload({
       );
       helper.opener = null;
       const helperUrl =
-        "http://127.0.0.1:4318/?academySession=" +
-        crypto.randomUUID() +
+        "http://127.0.0.1:4318/?connected=" +
+        session +
         "#academy=" +
         encodeURIComponent(JSON.stringify(target));
       helper.location.href = helperUrl;
